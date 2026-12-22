@@ -2,19 +2,22 @@
 import os
 import re
 import time
+import random
 import hashlib
 import requests
 import feedparser
 from bs4 import BeautifulSoup
+from urllib.parse import urljoin
+from html import escape
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHAT_ID = "-1005807864266"
 
 SOURCES = {
-    "تجارت‌نیوز": "https://tejaratnews.com/feed",
+    "تجارت نیوز": "https://tejaratnews.com/feed",
     "ایرنا": "https://www.irna.ir/rss/tp/20",
     "ایسنا": "https://www.isna.ir/rss/tp/34",
-    "پول‌نیوز": "https://poollnews.ir/feed/",
+    "پول نیوز": "https://poollnews.ir/feed/",
 }
 
 KEYWORDS = [
@@ -22,54 +25,137 @@ KEYWORDS = [
     "بانک", "تورم", "قیمت", "ارز", "نفت", "مسکن",
     "خودرو", "تجارت", "صادرات", "واردات", "سهام",
     "حقوق", "دستمزد", "یارانه", "انرژی", "بیت کوین",
-    "کریپتو", "سرمایه", "تولید", "صنعت", "مالیات"
+    "کریپتو", "سرمایه", "تولید", "صنعت", "مالیات",
+    "اقتصادی", "صنایع", "جهانی", "نرخ بهره", "بازار کار"
 ]
+
+TITLE_EMOJIS = [
+    "📉", "🏦", "🌍", "💹", "🪙", "⚡",
+    "🚨", "📊", "💵", "🏭", "🛢️", "📈"
+]
+
+BODY_EMOJIS = [
+    "🥇", "💰", "📈", "🔹", "🛢️", "🏭",
+    "💵", "📌", "🌐", "📦", "💎", "🔸",
+    "💶", "🏗️", "📍", "🔻", "🔺", "💱"
+]
+
+used_emojis = set()
 
 def clean(text):
     soup = BeautifulSoup(text or "", "html.parser")
-    return re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-
-def get_image(item):
-    for key in ["media_content", "media_thumbnail"]:
-        media = item.get(key, [])
-        if media and media[0].get("url"):
-            return media[0]["url"]
-
-    for enclosure in item.get("enclosures", []):
-        if enclosure.get("type", "").startswith("image"):
-            return enclosure.get("href") or enclosure.get("url")
-
-    html = item.get("summary", "")
-    soup = BeautifulSoup(html, "html.parser")
-    img = soup.find("img")
-    if img:
-        return img.get("src")
-
-    return None
+    return re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
 
 def is_economic(title, summary):
     text = (title + " " + summary).lower()
     return any(word in text for word in KEYWORDS)
 
-def make_news(title, summary, source):
-    icons = ["📊", "💰", "📉", "🏦", "🪙", "📈", "🌍"]
-    digest = hashlib.md5(title.encode()).hexdigest()
-    icon = icons[int(digest[:4], 16) % len(icons)]
+def get_image(item):
+    for field in ["media_content", "media_thumbnail"]:
+        media = item.get(field, [])
+        for image in media:
+            url = image.get("url")
+            if url:
+                return url
+
+    for enclosure in item.get("enclosures", []):
+        url = enclosure.get("href") or enclosure.get("url")
+        if url and "image" in enclosure.get("type", ""):
+            return url
+
+    soup = BeautifulSoup(item.get("summary", ""), "html.parser")
+    img = soup.find("img")
+
+    if img and img.get("src"):
+        return img.get("src")
+
+    link = item.get("link")
+
+    if link:
+        try:
+            response = requests.get(
+                link,
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=15
+            )
+            page = BeautifulSoup(response.text, "html.parser")
+
+            meta = page.find(
+                "meta",
+                property="og:image"
+            )
+
+            if meta and meta.get("content"):
+                return urljoin(link, meta["content"])
+
+        except Exception as error:
+            print("Image error:", error)
+
+    return None
+
+def choose_emoji(options, forbidden=None):
+    global used_emojis
+
+    forbidden = forbidden or set()
+    available = [
+        emoji for emoji in options
+        if emoji not in used_emojis
+        and emoji not in forbidden
+    ]
+
+    if not available:
+        used_emojis.clear()
+        available = [
+            emoji for emoji in options
+            if emoji not in forbidden
+        ]
+
+    if not available:
+        available = options
+
+    selected = random.choice(available)
+    used_emojis.add(selected)
+    return selected
+
+def make_news(title, summary):
+    title_emoji = choose_emoji(TITLE_EMOJIS)
 
     summary = clean(summary)
-    if not summary:
-        summary = "برای جزئیات بیشتر، خبر اصلی را از منبع دنبال کنید."
 
-    summary = summary[:650]
+    if not summary:
+        summary = "جزئیات بیشتری برای این خبر در متن منتشرشده ارائه نشده است."
+
+    sentences = re.split(r'(?<=[.!؟])\s+', summary)
+    sentences = [s.strip() for s in sentences if s.strip()]
+
+    paragraphs = []
+    used_for_this_news = {title_emoji}
+
+    for sentence in sentences[:3]:
+        emoji = choose_emoji(
+            BODY_EMOJIS,
+            used_for_this_news
+        )
+
+        used_for_this_news.add(emoji)
+        paragraphs.append(
+            f"{emoji} {escape(sentence)}"
+        )
+
+    if not paragraphs:
+        paragraphs = ["📰 " + escape(summary)]
 
     return (
-        f"{icon} **{title}**\n\n"
-        f"📰 {summary}\n\n"
-        f"🔎 منبع: {source}\n\n"
-        f"@eco_mohammad1"
+        f"{title_emoji} <b>{escape(title)}</b>\n\n"
+        + "\n\n".join(paragraphs)
+        + "\n\n@eco_mohammad1"
     )
 
 def send_news(text, image_url=None):
+    if not BOT_TOKEN:
+        print("BOT_TOKEN is missing")
+        return False
+
     if image_url:
         try:
             response = requests.post(
@@ -77,50 +163,70 @@ def send_news(text, image_url=None):
                 data={
                     "chat_id": CHAT_ID,
                     "photo": image_url,
-                    "caption": text[:1000]
+                    "caption": text[:1000],
+                    "parse_mode": "HTML"
                 },
                 timeout=30
             )
+
             if response.ok and response.json().get("ok"):
-                return
+                return True
+
+            print("Photo failed:", response.text)
+
         except Exception as error:
             print("Photo error:", error)
 
-    response = requests.post(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-        data={
-            "chat_id": CHAT_ID,
-            "text": text.replace("**", ""),
-            "disable_web_page_preview": True
-        },
-        timeout=30
-    )
-    print(response.status_code)
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+            data={
+                "chat_id": CHAT_ID,
+                "text": text,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True
+            },
+            timeout=30
+        )
+
+        print(response.json())
+        return response.ok and response.json().get("ok", False)
+
+    except Exception as error:
+        print("Message error:", error)
+        return False
 
 def main():
-    seen_file = "sent_news.txt"
+    sent_file = "sent_news.txt"
 
-    if os.path.exists(seen_file):
-        with open(seen_file, "r") as f:
-            sent = set(f.read().splitlines())
+    if os.path.exists(sent_file):
+        with open(sent_file, "r") as file:
+            sent = set(file.read().splitlines())
     else:
         sent = set()
 
-    new_ids = []
+    new_count = 0
 
-    for source, url in SOURCES.items():
+    for source, address in SOURCES.items():
         try:
-            feed = feedparser.parse(url)
+            feed = feedparser.parse(address)
 
-            for item in reversed(feed.entries[-10:]):
+            entries = list(feed.entries[:5])
+
+            for item in reversed(entries):
                 title = clean(item.get("title", ""))
                 link = item.get("link", "")
-                summary = clean(item.get("summary", ""))
+                summary = clean(
+                    item.get("summary", "")
+                    or item.get("description", "")
+                )
 
                 if not title or not link:
                     continue
 
-                news_id = hashlib.md5(link.encode()).hexdigest()
+                news_id = hashlib.md5(
+                    link.encode("utf-8")
+                ).hexdigest()
 
                 if news_id in sent:
                     continue
@@ -128,22 +234,23 @@ def main():
                 if not is_economic(title, summary):
                     continue
 
-                text = make_news(title, summary, source)
-                image = get_image(item)
+                image_url = get_image(item)
+                message = make_news(title, summary)
 
-                send_news(text, image)
+                success = send_news(message, image_url)
 
-                sent.add(news_id)
-                new_ids.append(news_id)
-                time.sleep(3)
+                if success:
+                    sent.add(news_id)
+                    new_count += 1
+                    time.sleep(3)
 
         except Exception as error:
-            print(source, error)
+            print("Source error:", source, error)
 
-    with open(seen_file, "w") as f:
-        f.write("\n".join(sent))
+    with open(sent_file, "w") as file:
+        file.write("\n".join(sorted(sent)))
 
-    print("News check finished:", len(new_ids))
+    print("New news sent:", new_count)
 
 if __name__ == "__main__":
     main()
