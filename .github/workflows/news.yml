@@ -1,3 +1,4 @@
+
 name: Economic News Bot
 
 on:
@@ -5,12 +6,21 @@ on:
   schedule:
     - cron: "*/5 * * * *"
 
+permissions:
+  contents: write
+
+concurrency:
+  group: economic-news
+  cancel-in-progress: false
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
     steps:
       - name: Get code
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Install Python
         uses: actions/setup-python@v5
@@ -24,3 +34,11 @@ jobs:
         run: python main.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+
+      - name: Save news memory
+        run: |
+          git config user.name "Economic News Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add sent_news.txt
+          git diff --cached --quiet || git commit -m "Update news memory"
+          git push
