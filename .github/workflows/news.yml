@@ -42,4 +42,5 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add -A sent_news.json
           git diff --cached --quiet || git commit -m "Update news memory"
+          git pull --rebase origin main
           git push
