@@ -7,7 +7,7 @@ import html
 import hashlib
 import logging
 from difflib import SequenceMatcher
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin, quote_plus
 
 import requests
 import feedparser
@@ -29,7 +29,7 @@ API = f"https://api.telegram.org/bot{BOT_TOKEN}/"
 
 SESSION = requests.Session()
 SESSION.headers.update({
-    "User-Agent": "Mozilla/5.0 EconomicNewsBot/3.0"
+    "User-Agent": "Mozilla/5.0 (compatible; EconomicNewsBot/4.0)"
 })
 
 logging.basicConfig(
@@ -39,8 +39,6 @@ logging.basicConfig(
 
 # ==================================================
 # RSS SOURCES
-# Iran: domestic Persian sources
-# World: Persian-language international coverage
 # ==================================================
 
 IRAN_FEEDS = [
@@ -55,9 +53,10 @@ IRAN_FEEDS = [
     "https://www.tejaratnews.com/feed",
     "https://www.poolnews.ir/fa/rss/allnews",
 
-    "https://news.google.com/rss/search?q=economy+OR+inflation+OR+Iran+economy+OR+Iran+market&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=دلار+OR+تورم+OR+بورس+OR+طلا+OR+مسکن+OR+خودرو&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=اقتصاد+ایران+OR+بازار+ارز+OR+قیمت+OR+بانک&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=بودجه+OR+یارانه+OR+کالابرگ+OR+حقوق+OR+دستمزد&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=خودرو+OR+مسکن+OR+اجاره+OR+صنعت+OR+تولید&hl=fa&gl=IR&ceid=IR:fa",
 ]
 
 WORLD_FEEDS = [
@@ -66,6 +65,136 @@ WORLD_FEEDS = [
     "https://news.google.com/rss/search?q=تورم+جهانی+OR+اقتصاد+چین+OR+اقتصاد+اروپا&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=بازار+سهام+جهانی+OR+بیت+کوین+OR+رمزارز&hl=fa&gl=IR&ceid=IR:fa",
 ]
+
+# ==================================================
+# SOURCE REMOVAL
+# ==================================================
+
+SOURCE_NAMES = [
+    "خبرگزاری تسنیم",
+    "خبرگزاری ایرنا",
+    "خبرگزاری ایسنا",
+    "خبرگزاری مهر",
+    "خبرگزاری ایلنا",
+    "خبرگزاری فارس",
+    "خبرگزاری صدا و سیما",
+    "باشگاه خبرنگاران جوان",
+    "خبرآنلاین",
+    "اقتصادنیوز",
+    "دنیای اقتصاد",
+    "تجارت نیوز",
+    "تجارت‌نیوز",
+    "پول نیوز",
+    "پول‌نیوز",
+    "اکوایران",
+    "اقتصاد آنلاین",
+    "اقتصادآنلاین",
+    "تابناک",
+    "انتخاب",
+    "همشهری آنلاین",
+    "رویترز",
+    "بلومبرگ",
+    "فایننشال تایمز",
+    "سی ان بی سی",
+    "CNBC",
+    "Reuters",
+    "Bloomberg",
+    "Financial Times",
+    "MarketWatch",
+    "Associated Press",
+    "AP News",
+]
+
+SOURCE_PHRASES = [
+    r"به\s+گزارش",
+    r"به\s+نقل\s+از",
+    r"به\s+نوشته",
+    r"بر\s+اساس\s+گزارش",
+    r"گزارش\s+اختصاصی",
+    r"منبع\s*[:：]",
+    r"منابع\s*[:：]",
+    r"منبع\s+خبر\s*[:：]?",
+    r"خبرنگار\s+[^،؛\n]+",
+    r"ارسالی\s+از\s+[^،؛\n]+",
+    r"انتهای\s+پیام",
+]
+
+def remove_sources(text):
+    if not text:
+        return ""
+
+    text = html.unescape(str(text))
+
+    # حذف لینک و ایمیل
+    text = re.sub(
+        r"https?://\S+|www\.\S+",
+        " ",
+        text,
+        flags=re.I
+    )
+
+    text = re.sub(
+        r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b",
+        " ",
+        text,
+        flags=re.I
+    )
+
+    # حذف عبارت منبع همراه نام رسانه
+    for phrase in SOURCE_PHRASES:
+        text = re.sub(
+            phrase + r"\s*[^،؛\n.!؟]*",
+            " ",
+            text,
+            flags=re.I
+        )
+
+    # حذف نام رسانه وقتی به صورت انتساب یا امضای انتهای خبر آمده
+    for name in SOURCE_NAMES:
+        escaped = re.escape(name)
+
+        patterns = [
+            r"[\(\[]\s*" + escaped + r"\s*[\)\]]",
+            r"(?:^|\s)[\-–—|]\s*" + escaped + r"\s*$",
+            r"(?:^|\s)" + escaped + r"\s*$",
+            r"(?:^|\s)" + escaped + r"\s*[:：]",
+        ]
+
+        for pattern in patterns:
+            text = re.sub(pattern, " ", text, flags=re.I)
+
+    # حذف دامنه‌ها
+    text = re.sub(
+        r"\b[\w-]+\.(?:ir|com|net|org|news|co)\b",
+        " ",
+        text,
+        flags=re.I
+    )
+
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+([،؛.!؟])", r"\1", text)
+
+    return text.strip(" -|،؛")
+
+
+def clean_text(value):
+    if not value:
+        return ""
+
+    soup = BeautifulSoup(str(value), "html.parser")
+    result = soup.get_text(" ", strip=True)
+    result = html.unescape(result)
+
+    return remove_sources(result)
+
+
+def normalize(text):
+    text = clean_text(text).lower()
+    text = text.replace("ي", "ی").replace("ك", "ک")
+    text = re.sub(r"[^\w\s]", " ", text)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
 
 # ==================================================
 # ECONOMIC FILTER
@@ -97,23 +226,6 @@ NON_ECONOMIC_WORDS = [
     "سریال", "فیلم سینمایی", "چهره هنری", "حواشی بازیگران"
 ]
 
-def normalize(text):
-    text = clean_text(text).lower()
-    text = text.replace("ي", "ی").replace("ك", "ک")
-    text = re.sub(r"[^\w\s]", " ", text)
-    text = re.sub(r"\s+", " ", text)
-    return text.strip()
-
-def clean_text(value):
-    if not value:
-        return ""
-
-    soup = BeautifulSoup(str(value), "html.parser")
-    result = soup.get_text(" ", strip=True)
-    result = html.unescape(result)
-    result = re.sub(r"\s+", " ", result)
-
-    return result.strip()
 
 def is_economic(title, summary=""):
     text = normalize(title + " " + summary)
@@ -121,7 +233,6 @@ def is_economic(title, summary=""):
     if not any(word in text for word in ECONOMIC_WORDS):
         return False
 
-    # خبرهای صرفاً غیر اقتصادی حذف می‌شوند
     if any(word in text for word in NON_ECONOMIC_WORDS):
         strong_words = [
             "اقتصاد", "دلار", "نفت", "تورم", "بورس",
@@ -132,6 +243,7 @@ def is_economic(title, summary=""):
             return False
 
     return True
+
 
 # ==================================================
 # EMOJI AND FORMATTING
@@ -153,6 +265,7 @@ EMOJIS = {
     "inflation": "📊",
     "default": "💹"
 }
+
 
 def get_emoji(text):
     text = normalize(text)
@@ -179,7 +292,8 @@ def get_emoji(text):
 
     return EMOJIS["default"]
 
-def format_news(title, summary):
+
+def format_news(title, summary=""):
     title = clean_text(title)
     summary = clean_text(summary)
 
@@ -188,18 +302,20 @@ def format_news(title, summary):
 
     emoji = get_emoji(title + " " + summary)
 
-    # خلاصه بیش از حد طولانی کوتاه می‌شود
     if summary.lower() == title.lower():
         summary = ""
 
     if len(summary) > 1600:
         summary = summary[:1600].rsplit(" ", 1)[0] + "..."
 
-    # اگر خلاصه وجود ندارد، فقط تیتر منتشر می‌شود
     if summary:
-        return f"{emoji} <b>{html.escape(title)}</b>\n\n📝 {html.escape(summary)}"
+        return (
+            f"{emoji} <b>{html.escape(title)}</b>\n\n"
+            f"📝 {html.escape(summary)}"
+        )
 
     return f"{emoji} <b>{html.escape(title)}</b>"
+
 
 # ==================================================
 # IMAGE HANDLING
@@ -218,7 +334,9 @@ def download_image(url):
         response = SESSION.get(url, timeout=20)
         response.raise_for_status()
 
-        content_type = response.headers.get("Content-Type", "").lower()
+        content_type = response.headers.get(
+            "Content-Type", ""
+        ).lower()
 
         if "image/" not in content_type:
             return None
@@ -232,6 +350,7 @@ def download_image(url):
         logging.warning("Image download failed: %s", exc)
         return None
 
+
 def extract_rss_image(entry):
     candidates = []
 
@@ -243,7 +362,9 @@ def extract_rss_image(entry):
 
     for item in entry.get("enclosures", []) or []:
         if "image" in item.get("type", "").lower():
-            candidates.append(item.get("href") or item.get("url", ""))
+            candidates.append(
+                item.get("href") or item.get("url", "")
+            )
 
     for item in entry.get("links", []) or []:
         if "image" in item.get("type", "").lower():
@@ -255,6 +376,7 @@ def extract_rss_image(entry):
             return image
 
     return None
+
 
 def extract_article_image(link):
     if not link:
@@ -268,7 +390,9 @@ def extract_article_image(link):
         )
         response.raise_for_status()
 
-        if "text/html" not in response.headers.get("Content-Type", ""):
+        if "text/html" not in response.headers.get(
+            "Content-Type", ""
+        ):
             return None
 
         soup = BeautifulSoup(response.text, "html.parser")
@@ -289,18 +413,111 @@ def extract_article_image(link):
         if not image_url:
             return None
 
-        if image_url.startswith("//"):
-            image_url = "https:" + image_url
-
-        if image_url.startswith("/"):
-            parsed = urlparse(link)
-            image_url = f"{parsed.scheme}://{parsed.netloc}{image_url}"
+        image_url = urljoin(response.url, image_url)
 
         return download_image(image_url)
 
     except Exception as exc:
         logging.warning("Article image unavailable: %s", exc)
         return None
+
+
+# ==================================================
+# MANUAL IMAGE SEARCH
+# ==================================================
+
+STOP_WORDS = {
+    "از", "به", "در", "با", "برای", "که", "این", "آن",
+    "را", "و", "یا", "اما", "تا", "بر", "یک", "شد",
+    "شود", "کرد", "کرده", "است", "هست", "اعلام",
+    "گفت", "گزارش", "جدید", "آخرین", "امروز", "دیروز",
+    "خواهد", "می‌شود", "می شود", "شدند", "کردند"
+}
+
+
+def manual_image_search(news_text):
+    news_text = clean_text(news_text)
+
+    if len(news_text) < 15:
+        return None
+
+    words = [
+        word for word in normalize(news_text).split()
+        if len(word) >= 3 and word not in STOP_WORDS
+    ]
+
+    if not words:
+        return None
+
+    query_words = list(dict.fromkeys(words))[:7]
+    query = " ".join(query_words)
+
+    search_url = (
+        "https://news.google.com/rss/search?q="
+        + quote_plus(query)
+        + "&hl=fa&gl=IR&ceid=IR:fa"
+    )
+
+    try:
+        feed = feedparser.parse(search_url)
+
+        best_entry = None
+        best_score = 0
+
+        source_words = set(query_words)
+
+        for entry in feed.entries[:12]:
+            candidate = normalize(
+                clean_text(entry.get("title", "")) + " " +
+                clean_text(entry.get("summary", ""))
+            )
+
+            candidate_words = set(candidate.split())
+
+            if not candidate_words:
+                continue
+
+            overlap = len(source_words & candidate_words)
+            score = overlap / max(1, len(source_words))
+
+            title_similarity = SequenceMatcher(
+                None,
+                normalize(news_text)[:180],
+                normalize(clean_text(entry.get("title", "")))
+            ).ratio()
+
+            final_score = max(score, title_similarity)
+
+            if final_score > best_score:
+                best_score = final_score
+                best_entry = entry
+
+        if not best_entry or best_score < 0.30:
+            logging.info(
+                "No relevant manual image found. Score=%s",
+                best_score
+            )
+            return None
+
+        link = best_entry.get("link", "")
+
+        if not link:
+            return None
+
+        image = extract_article_image(link)
+
+        if image:
+            logging.info(
+                "Manual image found. Match score=%s",
+                best_score
+            )
+
+        return image
+
+    except Exception:
+        logging.exception("Manual image search failed")
+        return None
+
 
 # ==================================================
 # TELEGRAM
@@ -318,9 +535,12 @@ def telegram(method, data=None, files=None, timeout=30):
     result = response.json()
 
     if not result.get("ok"):
-        raise RuntimeError(result.get("description", "Telegram error"))
+        raise RuntimeError(
+            result.get("description", "Telegram error")
+        )
 
     return result.get("result")
+
 
 def send_text(text):
     if not text:
@@ -345,6 +565,7 @@ def send_text(text):
     except Exception:
         logging.exception("Text sending failed")
         return False
+
 
 def send_photo(image_bytes, caption):
     if not image_bytes:
@@ -375,6 +596,7 @@ def send_photo(image_bytes, caption):
         logging.exception("Photo sending failed; text fallback")
         return send_text(caption)
 
+
 def publish_news(text, image_bytes=None):
     text = clean_text(text)
 
@@ -386,7 +608,13 @@ def publish_news(text, image_bytes=None):
     if image_bytes:
         return send_photo(image_bytes, formatted)
 
+    image = manual_image_search(text)
+
+    if image:
+        return send_photo(image, formatted)
+
     return send_text(formatted)
+
 
 # ==================================================
 # PERSISTENT STATE
@@ -399,6 +627,7 @@ def load_json(path, default):
     except Exception:
         return default
 
+
 def save_json(path, data):
     temp = path + ".tmp"
 
@@ -406,6 +635,7 @@ def save_json(path, data):
         json.dump(data, file, ensure_ascii=False, indent=2)
 
     os.replace(temp, path)
+
 
 def load_offset():
     data = load_json(OFFSET_FILE, {"offset": 0})
@@ -415,13 +645,14 @@ def load_offset():
     except Exception:
         return 0
 
+
 def save_offset(offset):
     save_json(OFFSET_FILE, {"offset": int(offset)})
+
 
 def load_sent():
     data = load_json(SENT_FILE, [])
 
-    # سازگاری با فایل قدیمی که یک لیست هش بود
     if isinstance(data, list):
         return {
             "ids": data,
@@ -436,20 +667,32 @@ def load_sent():
 
     return {"ids": [], "titles": []}
 
+
 def save_sent(data):
     data["ids"] = data["ids"][-5000:]
     data["titles"] = data["titles"][-2500:]
     save_json(SENT_FILE, data)
 
+
 # ==================================================
 # DUPLICATE DETECTION
 # ==================================================
 
-def is_duplicate(title, summary, sent):
+def identity_hash(identity):
+    return hashlib.sha256(
+        identity.encode("utf-8")
+    ).hexdigest()
+
+
+def is_duplicate(title, summary, identity, sent):
     normalized_title = normalize(title)
-    normalized_text = normalize(title + " " + summary)
 
     if not normalized_title:
+        return True
+
+    key = identity_hash(identity)
+
+    if key in sent["ids"]:
         return True
 
     for old_title in sent["titles"][-1500:]:
@@ -458,17 +701,15 @@ def is_duplicate(title, summary, sent):
         if not old:
             continue
 
-        # شباهت عنوان
         similarity = SequenceMatcher(
             None,
             normalized_title,
             old
         ).ratio()
 
-        if similarity >= 0.82:
+        if similarity >= 0.84:
             return True
 
-        # یکی بودن بخش اصلی عنوان
         if len(normalized_title) > 25 and (
             normalized_title in old or old in normalized_title
         ):
@@ -476,15 +717,15 @@ def is_duplicate(title, summary, sent):
 
     return False
 
+
 def remember_news(title, identity, sent):
-    key = hashlib.sha256(
-        identity.encode("utf-8")
-    ).hexdigest()
+    key = identity_hash(identity)
 
     sent["ids"].append(key)
     sent["titles"].append(title)
 
     save_sent(sent)
+
 
 # ==================================================
 # MANUAL TELEGRAM MESSAGES
@@ -514,11 +755,15 @@ def download_telegram_photo(message):
         )
         response.raise_for_status()
 
+        if not 5000 <= len(response.content) <= 9_000_000:
+            return None
+
         return response.content
 
     except Exception:
         logging.exception("Manual photo download failed")
         return None
+
 
 def process_manual_messages():
     offset = load_offset()
@@ -552,7 +797,7 @@ def process_manual_messages():
             if not text.startswith("#خبر"):
                 continue
 
-            news_text = text[4:].strip()
+            news_text = clean_text(text[4:].strip())
 
             if not news_text:
                 telegram("sendMessage", {
@@ -561,7 +806,12 @@ def process_manual_messages():
                 })
                 continue
 
+            # عکس پیوست‌شده در اولویت است
             image = download_telegram_photo(message)
+
+            # اگر عکس نداشت، جست‌وجوی عکس مرتبط
+            if not image:
+                image = manual_image_search(news_text)
 
             formatted = format_news(news_text, "")
 
@@ -573,7 +823,7 @@ def process_manual_messages():
             telegram("sendMessage", {
                 "chat_id": chat["id"],
                 "text": (
-                    "خبر برای کانال ارسال شد."
+                    "پست برای کانال ارسال شد."
                     if success else
                     "ارسال ناموفق بود. گزارش خطا در Actions موجود است."
                 )
@@ -585,6 +835,7 @@ def process_manual_messages():
         finally:
             offset = max(offset, update_id + 1)
             save_offset(offset)
+
 
 # ==================================================
 # RSS PROCESSING
@@ -624,6 +875,7 @@ def collect_feed(feed_url, region):
         logging.exception("Feed failed: %s", feed_url)
         return []
 
+
 def process_rss():
     sent = load_sent()
 
@@ -640,7 +892,6 @@ def process_rss():
     for url in WORLD_FEEDS:
         world_news.extend(collect_feed(url, "world"))
 
-    # حذف موارد تکراری در همان نوبت
     seen = set()
 
     def unique_items(items):
@@ -652,7 +903,12 @@ def process_rss():
             if not key or key in seen:
                 continue
 
-            if is_duplicate(item["title"], item["summary"], sent):
+            if is_duplicate(
+                item["title"],
+                item["summary"],
+                item["identity"],
+                sent
+            ):
                 continue
 
             seen.add(key)
@@ -663,8 +919,6 @@ def process_rss():
     iran_news = unique_items(iran_news)
     world_news = unique_items(world_news)
 
-    # هدف تقریبی 80 درصد ایران و 20 درصد جهان
-    # سقف انتشار هر بار اجرای ربات
     total_limit = 20
     iran_limit = 16
     world_limit = 4
@@ -674,7 +928,6 @@ def process_rss():
         world_news[:world_limit]
     )
 
-    # اگر یک بخش خبر کافی نداشت، از بخش دیگر تکمیل می‌شود
     if len(selected) < total_limit:
         remaining = total_limit - len(selected)
 
@@ -696,15 +949,14 @@ def process_rss():
 
     for item in selected:
         try:
-            title = item["title"]
-            summary = item["summary"]
+            title = clean_text(item["title"])
+            summary = clean_text(item["summary"])
 
             formatted = format_news(title, summary)
 
             if not formatted:
                 continue
 
-            # ابتدا عکس اصلی RSS؛ سپس تصویر اصلی صفحه خبر
             image = extract_rss_image(item["entry"])
 
             if not image and item["link"]:
@@ -725,6 +977,7 @@ def process_rss():
 
         except Exception:
             logging.exception("News publication failed")
+
 
 # ==================================================
 # MAIN
@@ -749,6 +1002,7 @@ def main():
     process_rss()
 
     logging.info("Economic News Bot finished")
+
 
 if __name__ == "__main__":
     main()
