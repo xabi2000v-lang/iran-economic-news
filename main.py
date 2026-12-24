@@ -8,7 +8,7 @@ import hashlib
 import logging
 from html import escape
 from difflib import SequenceMatcher
-from urllib.parse import urljoin
+from urllib.parse import urljoin, quote
 
 import requests
 import feedparser
@@ -71,6 +71,7 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 
+
 # ---------------- TEXT ----------------
 
 def clean(text):
@@ -122,31 +123,55 @@ def is_economic(title, summary):
 
 def split_news(text):
     """
-    هر بخش تا رسیدن به امضای کانال یک خبر مستقل است.
-    اگر امضا وجود نداشته باشد، کل متن یک خبر محسوب می‌شود.
+    هر خبر با امضای کانال تمام می‌شود.
+    خود امضا داخل متن خبر باقی می‌ماند.
+    متن خبرها دست‌کاری نمی‌شود.
     """
 
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = text.strip()
 
-    if not text:
+    if not text.strip():
         return []
 
-    parts = re.split(
-        re.escape(SIGNATURE),
-        text,
-        flags=re.IGNORECASE
-    )
+    pattern = re.compile(re.escape(SIGNATURE), re.IGNORECASE)
+
+    matches = list(pattern.finditer(text))
+
+    if not matches:
+        return [text.strip()] if text.strip() else []
 
     news_list = []
+    start = 0
 
-    for part in parts:
-        part = part.strip()
+    for match in matches:
+        # متن خبر تا انتهای امضا
+        part = text[start:match.end()]
 
-        if part:
-            news_list.append(part)
+        if part.strip():
+            news_list.append(part.strip())
+
+        start = match.end()
+
+    # اگر بعد از آخرین امضا متن دیگری وجود داشته باشد
+    remainder = text[start:]
+
+    if remainder.strip():
+        news_list.append(remainder.strip())
 
     return news_list
+
+
+def get_manual_title(news):
+    """
+    فقط برای جست‌وجوی عکس استفاده می‌شود.
+    متن اصلی خبر تغییر نمی‌کند.
+    """
+
+    for line in news.splitlines():
+        if line.strip():
+            return line.strip()
+
+    return ""
 
 
 def extract_title_summary(text):
@@ -236,7 +261,7 @@ def is_duplicate(title, summary, link, history):
     return False
 
 
-# ---------------- IMAGE ----------------
+# ---------------- IMAGE: RSS ----------------
 
 def valid_image(url, base_url=""):
     if not url:
@@ -254,6 +279,7 @@ def get_image(item):
     for field in ("media_content", "media_thumbnail"):
         for media in item.get(field, []) or []:
             image = valid_image(media.get("url"))
+
             if image:
                 return image
 
@@ -262,6 +288,7 @@ def get_image(item):
             image = valid_image(
                 enclosure.get("href") or enclosure.get("url")
             )
+
             if image:
                 return image
 
@@ -270,12 +297,14 @@ def get_image(item):
             block.get("value", ""),
             "html.parser"
         )
+
         img = soup.find("img")
 
         if img:
             image = valid_image(
                 img.get("src") or img.get("data-src")
             )
+
             if image:
                 return image
 
@@ -283,12 +312,14 @@ def get_image(item):
         item.get("summary", ""),
         "html.parser"
     )
+
     img = soup.find("img")
 
     if img:
         image = valid_image(
             img.get("src") or img.get("data-src")
         )
+
         if image:
             return image
 
@@ -301,6 +332,7 @@ def get_image(item):
                 headers=HEADERS,
                 timeout=15
             )
+
             response.raise_for_status()
 
             page = BeautifulSoup(
@@ -323,7 +355,125 @@ def get_image(item):
     return None
 
 
-# ---------------- FORMATTING ----------------
+# ---------------- IMAGE: MANUAL NEWS ----------------
+
+def search_manual_image(title):
+    """
+    جست‌وجوی رایگان عکس مرتبط با تیتر خبر.
+    از DuckDuckGo استفاده می‌کند.
+    اگر عکس مناسبی پیدا نشود، None برمی‌گرداند.
+    """
+
+    if not title:
+        return None
+
+    try:
+        logging.info("Searching image for: %s", title)
+
+        search_url = "https://duckduckgo.com/"
+
+        response = requests.get(
+            search_url,
+            params={
+                "q": title,
+                "iax": "images",
+                "ia": "images"
+            },
+            headers=HEADERS,
+            timeout=20
+        )
+
+        response.raise_for_status()
+
+        vqd_match = re.search(
+            r'vqd=["\']([^"\']+)',
+            response.text
+        )
+
+        if not vqd_match:
+            vqd_match = re.search(
+                r'"vqd"\s*:\s*"([^"]+)"',
+                response.text
+            )
+
+        if not vqd_match:
+            logging.warning("Image search token not found")
+            return None
+
+        image_response = requests.get(
+            "https://duckduckgo.com/i.js",
+            params={
+                "l": "us-en",
+                "o": "json",
+                "q": title,
+                "vqd": vqd_match.group(1),
+                "f": ",,,,,",
+                "p": "1"
+            },
+            headers={
+                **HEADERS,
+                "Referer": "https://duckduckgo.com/"
+            },
+            timeout=25
+        )
+
+        image_response.raise_for_status()
+
+        results = image_response.json().get("results", [])
+
+        for item in results[:12]:
+            image_url = (
+                item.get("image")
+                or item.get("thumbnail")
+            )
+
+            if not image_url:
+                continue
+
+            if not image_url.startswith(("http://", "https://")):
+                continue
+
+            try:
+                check = requests.get(
+                    image_url,
+                    headers=HEADERS,
+                    timeout=15,
+                    stream=True
+                )
+
+                content_type = check.headers.get(
+                    "Content-Type", ""
+                ).lower()
+
+                content_length = int(
+                    check.headers.get("Content-Length", "0") or 0
+                )
+
+                if not content_type.startswith("image/"):
+                    check.close()
+                    continue
+
+                if content_length > 8 * 1024 * 1024:
+                    check.close()
+                    continue
+
+                check.close()
+
+                logging.info("Manual image found")
+                return image_url
+
+            except Exception:
+                continue
+
+        logging.warning("No suitable manual image found")
+        return None
+
+    except Exception as error:
+        logging.warning("Manual image search failed: %s", error)
+        return None
+
+
+# ---------------- FORMATTING: AUTOMATIC RSS ONLY ----------------
 
 def choose_emoji(options, forbidden=None):
     forbidden = forbidden or set()
@@ -337,6 +487,11 @@ def choose_emoji(options, forbidden=None):
 
 
 def prepare_news(title, summary):
+    """
+    این تابع فقط برای اخبار خودکار RSS است.
+    برای متن‌های دستی هرگز استفاده نمی‌شود.
+    """
+
     title = remove_sources(title)
     summary = remove_sources(summary)
 
@@ -345,7 +500,6 @@ def prepare_news(title, summary):
 
     paragraphs = []
 
-    # متن کامل حفظ می‌شود؛ محدودیت چهار جمله قبلی حذف شده است.
     lines = [
         line.strip()
         for line in summary.splitlines()
@@ -418,8 +572,7 @@ def telegram_request(method, data=None, files=None):
 
 def send_text(message, target_chat):
     """
-    متن‌های بلند بدون حذف ادامه متن،
-    به چند پیام متوالی تقسیم می‌شوند.
+    ارسال متن HTML برای اخبار خودکار.
     """
 
     chunks = []
@@ -453,12 +606,51 @@ def send_text(message, target_chat):
     return True
 
 
+def send_plain_text(message, target_chat):
+    """
+    ارسال متن دستی بدون HTML و بدون تغییر متن.
+    """
+
+    while message:
+        if len(message) <= 4000:
+            chunk = message
+            message = ""
+        else:
+            cut = message.rfind("\n", 0, 4000)
+
+            if cut < 1000:
+                cut = 4000
+                chunk = message[:cut]
+                message = message[cut:]
+            else:
+                chunk = message[:cut]
+                message = message[cut + 1:]
+
+        result = telegram_request(
+            "sendMessage",
+            {
+                "chat_id": target_chat,
+                "text": chunk,
+                "disable_web_page_preview": True
+            }
+        )
+
+        if not result:
+            return False
+
+    return True
+
+
 def send_news(
     message,
     target_chat,
     image_url=None,
     photo_file_id=None
 ):
+    """
+    مخصوص اخبار خودکار RSS.
+    """
+
     photo = photo_file_id or image_url
 
     if photo:
@@ -488,8 +680,49 @@ def send_news(
             if result:
                 return send_text(message, target_chat)
 
-    # اگر عکس موجود نباشد، فقط متن ارسال می‌شود.
     return send_text(message, target_chat)
+
+
+def send_manual_news(message, target_chat, image_url=None):
+    """
+    مخصوص خبرهای دستی.
+    متن کاملاً دست‌نخورده ارسال می‌شود.
+    """
+
+    if image_url:
+        # محدودیت کپشن عکس تلگرام
+        if len(message) <= 1000:
+            result = telegram_request(
+                "sendPhoto",
+                {
+                    "chat_id": target_chat,
+                    "photo": image_url,
+                    "caption": message
+                }
+            )
+
+            if result:
+                return True
+
+            logging.warning(
+                "Sending photo with caption failed; trying separate messages"
+            )
+
+        # متن بلند: ابتدا عکس، سپس متن کامل
+        else:
+            result = telegram_request(
+                "sendPhoto",
+                {
+                    "chat_id": target_chat,
+                    "photo": image_url
+                }
+            )
+
+            if result:
+                return send_plain_text(message, target_chat)
+
+    # اگر عکس پیدا نشد یا ارسال عکس ناموفق بود
+    return send_plain_text(message, target_chat)
 
 
 # ---------------- INCOMING TELEGRAM MESSAGES ----------------
@@ -513,10 +746,6 @@ def save_offset(offset):
 
 
 def prepare_polling():
-    """
-    اگر webhook قبلی فعال باشد، برای دریافت getUpdates حذف می‌شود.
-    """
-
     info = telegram_request("getWebhookInfo")
 
     if info:
@@ -556,20 +785,24 @@ def handle_manual_message(update):
     chat = message.get("chat", {})
     chat_type = chat.get("type")
 
-    if chat_type == "private":
-        target_chat = chat.get("id")
+    text = (
+        message.get("text")
+        or message.get("caption")
+        or ""
+    )
 
+    # پیام خصوصی به ربات:
+    # مقصد انتشار همیشه کانال است.
+    if chat_type == "private":
+        target_chat = CHAT_ID
+        reply_chat = chat.get("id")
+
+    # پیام داخل کانال:
+    # فقط با #خبر پردازش می‌شود.
     elif chat_type == "channel":
         if str(chat.get("id")) != str(CHAT_ID):
             return True
 
-        text = (
-            message.get("text")
-            or message.get("caption")
-            or ""
-        )
-
-        # فقط پیام‌هایی که با #خبر شروع می‌شوند پردازش شوند.
         if not text.strip().startswith(CHANNEL_PREFIX):
             return True
 
@@ -580,62 +813,62 @@ def handle_manual_message(update):
             count=1
         )
 
+        target_chat = CHAT_ID
+        reply_chat = None
+
     else:
         return True
-
-    if chat_type == "private":
-        text = (
-            message.get("text")
-            or message.get("caption")
-            or ""
-        )
 
     if not text.strip():
         return True
 
     if text.strip().startswith("/"):
-        if chat_type == "private":
-            send_text(
-                "سلام! خبرها را بفرست. هر خبر باید با "
-                f"{SIGNATURE} تمام شود.",
-                target_chat
+        if reply_chat:
+            telegram_request(
+                "sendMessage",
+                {
+                    "chat_id": reply_chat,
+                    "text": (
+                        "سلام! خبرها را بفرست. "
+                        "برای جدا کردن خبرها، هر خبر را "
+                        f"با {SIGNATURE} تمام کن."
+                    )
+                }
             )
+
         return True
 
-    # جداسازی خبرها با امضای کانال
+    # جداسازی خبرها؛ متن هر خبر حفظ می‌شود.
     news_list = split_news(text)
 
     if not news_list:
         return True
-
-    photos = message.get("photo", [])
-    photo_file_id = (
-        photos[-1].get("file_id")
-        if photos else None
-    )
 
     logging.info(
         "Manual news detected: %s",
         len(news_list)
     )
 
-    for index, news in enumerate(news_list):
-        title, summary = extract_title_summary(news)
+    for index, news in enumerate(news_list, start=1):
+        title = get_manual_title(news)
 
         if not title:
             continue
 
-        formatted = prepare_news(title, summary)
-
-        # عکس همراه پیام فقط برای اولین خبر استفاده می‌شود.
-        current_photo = (
-            photo_file_id if index == 0 else None
+        logging.info(
+            "Manual news %s: %s",
+            index,
+            title
         )
 
-        success = send_news(
-            formatted,
+        # فقط تیتر برای جست‌وجوی عکس استفاده می‌شود.
+        # خود متن خبر تغییر نمی‌کند.
+        image_url = search_manual_image(title)
+
+        success = send_manual_news(
+            news,
             target_chat,
-            photo_file_id=current_photo
+            image_url=image_url
         )
 
         if not success:
@@ -646,11 +879,12 @@ def handle_manual_message(update):
             return False
 
         logging.info(
-            "Manual news published: %s",
-            title
+            "Manual news published: %s | Image: %s",
+            title,
+            bool(image_url)
         )
 
-        time.sleep(1)
+        time.sleep(DELAY_BETWEEN_POSTS)
 
     return True
 
@@ -730,6 +964,8 @@ def process_entry(item, history):
         return False
 
     image_url = get_image(item)
+
+    # قالب و ایموجی فقط برای اخبار خودکار
     message = prepare_news(title, summary)
 
     if not send_news(
