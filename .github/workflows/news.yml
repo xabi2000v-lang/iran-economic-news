@@ -36,22 +36,31 @@ jobs:
         run: python main.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: "-1005807864266"
 
       - name: Save news memory
         run: |
           git config user.name "Economic News Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add -A sent_news.json
-          git diff --cached --quiet || git commit -m "Update news memory"
+
+          git add -- sent_news.json telegram_offset.json
+
+          if git diff --cached --quiet; then
+            echo "No memory changes"
+            exit 0
+          fi
+
+          git commit -m "Update bot memory"
 
           for attempt in 1 2 3; do
             git pull --rebase origin main
+
             if git push origin HEAD:main; then
-              echo "News memory saved successfully"
+              echo "Memory saved successfully"
               exit 0
             fi
+
             sleep 5
           done
 
-          echo "Could not save news memory"
           exit 1
