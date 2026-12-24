@@ -38,6 +38,7 @@ logging.basicConfig(
 # ================= RSS SOURCES =================
 
 IRAN_FEEDS = [
+    # خبرگزاری‌ها و رسانه‌های اقتصادی
     "https://www.tasnimnews.com/fa/rss/feed/0/8/0",
     "https://www.irna.ir/rss/tp/1",
     "https://www.isna.ir/rss/tp/5",
@@ -48,10 +49,20 @@ IRAN_FEEDS = [
     "https://www.donya-e-eqtesad.com/rss",
     "https://www.tejaratnews.com/feed",
     "https://www.poolnews.ir/fa/rss/allnews",
-    "https://news.google.com/rss/search?q=دلار+OR+تورم+OR+بورس+OR+طلا+OR+مسکن+OR+خودرو&hl=fa&gl=IR&ceid=IR:fa",
-    "https://news.google.com/rss/search?q=اقتصاد+ایران+OR+بازار+ارز+OR+قیمت+OR+بانک&hl=fa&gl=IR&ceid=IR:fa",
+    "https://www.yjc.ir/fa/rss/allnews",
+    "https://www.irib-news.ir/fa/rss/allnews",
+
+    # جست‌وجوی گسترده اخبار اقتصادی ایران
+    "https://news.google.com/rss/search?q=اقتصاد+ایران+OR+بازار+ارز+OR+دلار+OR+تورم&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=بورس+OR+سهام+OR+شاخص+کل+OR+فرابورس&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=طلا+OR+سکه+OR+قیمت+طلا+OR+قیمت+سکه&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=مسکن+OR+اجاره+OR+قیمت+خانه+OR+بازار+املاک&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=خودرو+OR+قیمت+خودرو+OR+خودروسازی&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=بودجه+OR+یارانه+OR+کالابرگ+OR+حقوق+OR+دستمزد&hl=fa&gl=IR&ceid=IR:fa",
-    "https://news.google.com/rss/search?q=خودرو+OR+مسکن+OR+اجاره+OR+صنعت+OR+تولید&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=نفت+OR+گاز+OR+بنزین+OR+برق+OR+انرژی&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=صادرات+OR+واردات+OR+گمرک+OR+تجارت+OR+صنعت&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=بانک+OR+وام+OR+تسهیلات+OR+نقدینگی&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=کشاورزی+OR+گندم+OR+برنج+OR+مواد+غذایی&hl=fa&gl=IR&ceid=IR:fa",
 ]
 
 WORLD_FEEDS = [
@@ -59,20 +70,35 @@ WORLD_FEEDS = [
     "https://news.google.com/rss/search?q=قیمت+نفت+OR+قیمت+طلا+OR+فدرال+رزرو+OR+نرخ+بهره&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=تورم+جهانی+OR+اقتصاد+چین+OR+اقتصاد+اروپا&hl=fa&gl=IR&ceid=IR:fa",
     "https://news.google.com/rss/search?q=بازار+سهام+جهانی+OR+بیت+کوین+OR+رمزارز&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=قیمت+جهانی+نفت+OR+اوپک+OR+تولید+نفت&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=بانک+مرکزی+آمریکا+OR+فدرال+رزرو+OR+نرخ+بهره&hl=fa&gl=IR&ceid=IR:fa",
+    "https://news.google.com/rss/search?q=اقتصاد+جهانی+OR+تجارت+جهانی+OR+بازار+جهانی&hl=fa&gl=IR&ceid=IR:fa",
 ]
 
 # ================= TEXT CLEANING =================
 
 SOURCE_NAMES = [
-    "خبرگزاری تسنیم", "خبرگزاری ایرنا", "خبرگزاری ایسنا",
-    "خبرگزاری مهر", "خبرگزاری ایلنا", "خبرگزاری فارس",
-    "خبرگزاری صدا و سیما", "باشگاه خبرنگاران جوان",
-    "خبرآنلاین", "اقتصادنیوز", "دنیای اقتصاد",
-    "تجارت نیوز", "تجارت‌نیوز", "پول نیوز", "پول‌نیوز",
+    "خبرگزاری تسنیم", "تسنیم",
+    "خبرگزاری ایرنا", "ایرنا",
+    "خبرگزاری ایسنا", "ایسنا",
+    "خبرگزاری مهر", "مهرنیوز",
+    "خبرگزاری ایلنا", "ایلنا",
+    "خبرگزاری فارس", "فارس",
+    "خبرگزاری صدا و سیما", "صدا و سیما",
+    "باشگاه خبرنگاران جوان", "باشگاه خبرنگاران",
+    "خبرآنلاین", "خبر آنلاین",
+    "اقتصادنیوز", "دنیای اقتصاد",
+    "تجارت نیوز", "تجارت‌نیوز",
+    "پول نیوز", "پول‌نیوز",
     "اکوایران", "اقتصاد آنلاین", "اقتصادآنلاین",
     "تابناک", "انتخاب", "همشهری آنلاین",
+    "شانا", "ایبنا", "میزان", "مشرق نیوز",
+    "رویداد۲۴", "رویداد ۲۴",
+    "فرارو", "عصر ایران",
     "Reuters", "Bloomberg", "CNBC", "BBC",
-    "رویترز", "بلومبرگ"
+    "Associated Press", "Financial Times",
+    "رویترز", "بلومبرگ", "سی‌ان‌بی‌سی",
+    "بی‌بی‌سی", "آسوشیتدپرس"
 ]
 
 def clean_text(value):
@@ -82,10 +108,17 @@ def clean_text(value):
     soup = BeautifulSoup(str(value), "html.parser")
     text = html.unescape(soup.get_text(" ", strip=True))
 
+    # حذف لینک و ایمیل
     text = re.sub(r"https?://\S+|www\.\S+", " ", text)
-    text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", " ", text)
+    text = re.sub(
+        r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b",
+        " ",
+        text,
+        flags=re.IGNORECASE
+    )
 
-    for name in SOURCE_NAMES:
+    # حذف نام رسانه‌ها
+    for name in sorted(SOURCE_NAMES, key=len, reverse=True):
         text = re.sub(
             re.escape(name),
             " ",
@@ -93,16 +126,28 @@ def clean_text(value):
             flags=re.IGNORECASE
         )
 
+    # حذف عبارت‌های انتساب به رسانه
     text = re.sub(
-        r"(به گزارش|به نقل از|به نوشته|منبع خبر|منابع|منبع)\s*[:：]?\s*[^،؛.!؟\n]*",
+        r"(به گزارش|به نقل از|به نوشته|به گفته خبرنگار|گزارش اختصاصی|منبع خبر|منابع خبری|منبع|منابع)\s*[:：]?",
         " ",
         text,
         flags=re.IGNORECASE
     )
 
-    text = re.sub(r"\b[\w-]+\.(ir|com|net|org|news)\b", " ", text)
+    # حذف دامنه‌ها
+    text = re.sub(
+        r"\b[\w-]+\.(ir|com|net|org|news)\b",
+        " ",
+        text,
+        flags=re.IGNORECASE
+    )
+
+    # مرتب‌سازی فاصله‌ها و علائم
     text = re.sub(r"\s+", " ", text)
-    return text.strip(" -|،؛")
+    text = re.sub(r"\s+([،؛.!؟])", r"\1", text)
+    text = re.sub(r"([،؛])\s*[،؛]+", r"\1", text)
+
+    return text.strip(" -|،؛:")
 
 def normalize(text):
     text = clean_text(text).lower()
@@ -142,17 +187,14 @@ def is_persian(text):
     persian_letters = re.findall(r"[آ-یء]", text)
     latin_letters = re.findall(r"[A-Za-z]", text)
 
-    # متن انگلیسی یا لاتین رد شود
     if len(latin_letters) > len(persian_letters) * 0.20:
         return False
 
     words = set(normalize(text).split())
 
-    # متن عربی با واژه‌های رایج عربی رد شود
     if len(words & ARABIC_WORDS) >= 2:
         return False
 
-    # متن باید نشانه‌های واقعی فارسی داشته باشد
     if len(words & PERSIAN_MARKERS) == 0:
         return False
 
@@ -193,7 +235,6 @@ NON_ECONOMIC_WORDS = [
 def is_economic(title, summary=""):
     text = normalize(title + " " + summary)
 
-    # اولویت با رد موضوعات غیر اقتصادی
     if any(word in text for word in NON_ECONOMIC_WORDS):
         return False
 
@@ -202,7 +243,6 @@ def is_economic(title, summary=""):
 
     matches = sum(1 for word in ECONOMIC_WORDS if word in text)
 
-    # حداقل یک نشانه اقتصادی لازم است
     if matches == 0:
         return False
 
@@ -455,7 +495,6 @@ def manual_image_search(news_text):
                 best_score = score
                 best_entry = entry
 
-        # اگر تطابق کافی نباشد عکس نمی‌گذاریم
         if not best_entry or best_score < 0.50:
             logging.info("No sufficiently relevant image found")
             return None
@@ -533,7 +572,6 @@ def load_sent():
         raw_ids = []
         raw_titles = []
 
-    # رفع خطای unhashable type: dict
     ids = []
 
     for item in raw_ids:
@@ -664,11 +702,9 @@ def process_manual_messages():
                 or ""
             ).strip()
 
-            # دستورات ربات خبر محسوب نمی‌شوند
             if not text or text.startswith("/"):
                 continue
 
-            # پشتیبانی از #خبر و متن معمولی
             if text.startswith("#خبر"):
                 text = text[4:].strip()
 
@@ -681,10 +717,8 @@ def process_manual_messages():
                 })
                 continue
 
-            # اگر عکس خودت را فرستاده باشی همان استفاده می‌شود
             image = download_telegram_photo(message)
 
-            # در غیر این صورت جست‌وجوی عکس مرتبط
             if not image:
                 image = manual_image_search(news_text)
 
